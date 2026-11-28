@@ -38,22 +38,28 @@ selected=st.sidebar.selectbox('KPI observation month',v.Date.dt.strftime('%b %Y'
 last=v.loc[v.Date.dt.strftime('%b %Y')==selected].iloc[0]
 st.sidebar.caption('PPP base: '+months[0]+'. Filters do not reset the base or the 12-month calculation window.')
 st.sidebar.download_button('Download filtered calculations',v.to_csv(index=False),'parity_calculations.csv','text/csv')
+GOLD='#FFD54F'; CYAN='#67E8F9'; WHITE='#FFFFFF'; PURPLE='#C084FC'
+def style_chart(fig):
+    fig.update_layout(template='plotly_dark', paper_bgcolor='#181716', plot_bgcolor='#181716', font_color=WHITE)
+    fig.update_xaxes(gridcolor='#383838'); fig.update_yaxes(gridcolor='#383838')
+    return fig
 def line(data,cols,y,title='',reference=None):
-    fig=px.line(data,x='Date',y=cols,labels={'value':y,'variable':'Series'},title=title); fig.update_layout(legend_title_text='',hovermode='x unified',height=390,margin=dict(t=55,b=40,l=30,r=20))
-    if reference is not None: fig.add_hline(y=reference,line_dash='dash',annotation_text=f'Reference: {reference}')
+    fig=px.line(data,x='Date',y=cols,labels={'value':y,'variable':'Series'},title=title,color_discrete_sequence=[GOLD,CYAN]); style_chart(fig); fig.update_traces(line_width=2.5); fig.update_layout(legend_title_text='',hovermode='x unified',height=390,margin=dict(t=55,b=40,l=30,r=20))
+    if reference is not None: fig.add_hline(y=reference,line_dash='dash',line_color=WHITE,line_width=1.5,annotation_text=f'Reference: {reference}')
     st.plotly_chart(fig,use_container_width=True)
 t1,t2,t3=st.tabs(['PPP & Currency Misalignment','IRP & Carry Trade Tracker','Fisher Effect Diagnostic'])
 with t1:
     gap=last['PPP gap (%)']; status='At parity' if abs(gap)<1e-6 else ('Undervalued' if gap>0 else 'Overvalued')
     st.subheader('Relative purchasing power parity')
     c1,c2,c3=st.columns(3); c1.metric('Actual spot',f'₹{last.Spot:.2f}'); c2.metric('PPP implied spot',f"₹{last['PPP implied spot']:.2f}"); c3.metric('PPP spot gap',f'{gap:+.2f}%')
-    st.markdown(f'### :{"orange" if gap>1e-6 else "blue" if gap< -1e-6 else "gray"}-badge[**INR {status.upper()}**] · {selected}')
+    badge_color = '#FFD54F' if gap>1e-6 else '#67E8F9' if gap< -1e-6 else '#FFFFFF'
+    st.markdown(f'<span style="display:inline-block;border:1px solid {badge_color};border-radius:8px;padding:8px 14px;color:{badge_color};font-size:22px;font-weight:800">INR {status.upper()}</span> &nbsp; <strong>{selected}</strong>',unsafe_allow_html=True)
     st.caption('Relative to the January 2015 PPP benchmark.')
     if gap>1e-6: st.warning(f'Actual quote is {gap:.2f}% above the PPP benchmark.')
     elif gap< -1e-6: st.info(f'Actual quote is {abs(gap):.2f}% below the PPP benchmark.')
     else: st.info('Actual quote equals the PPP benchmark.')
     line(v,['Spot','PPP implied spot'],'INR per USD','Actual versus relative PPP exchange rate')
-    fig=px.area(v,x='Date',y='PPP gap (%)',title='Historical PPP quote misalignment'); fig.add_hline(y=0,line_dash='dash'); st.plotly_chart(fig,use_container_width=True)
+    fig=px.area(v,x='Date',y='PPP gap (%)',title='Historical PPP quote misalignment',color_discrete_sequence=[GOLD]); style_chart(fig); fig.update_traces(line_width=2.5,fillcolor='rgba(255,213,79,0.22)'); fig.add_hline(y=0,line_dash='dash',line_color=WHITE,line_width=1.5); st.plotly_chart(fig,use_container_width=True)
     st.markdown('**Market and policy implications:** Inflation differences provide a long-run benchmark, not a complete exchange-rate model. Capital flows, oil import costs and monetary policy divergence may also affect INR. RBI intervention can moderate volatility; the chart alone cannot identify the causes of deviations.')
     st.write('A higher actual INR/USD quote than the PPP benchmark indicates a weaker rupee than implied by relative PPP. The gap measures the quote deviation, not an absolute fair-value estimate. The base month is assumed to be at parity.')
     with st.expander('Formula'): st.latex(r'S_t^{PPP}=S_0\frac{CPI_{IN,t}/CPI_{IN,0}}{CPI_{US,t}/CPI_{US,0}}'); st.latex(r'Gap_t=100(S_t/S_t^{PPP}-1)')
@@ -69,7 +75,7 @@ with t2:
         amount=st.slider('Hypothetical USD borrowed',1000,100000,10000,1000)
         ret=sim['Carry net return (%)']; outcome=amount*ret/100
         st.metric('Simulated net USD profit / loss',f'${outcome:,.2f}',f'{ret:+.2f}%')
-        st.markdown('**'+('PROFITABLE' if ret>0 else 'LOSS-MAKING' if ret<0 else 'BREAK-EVEN')+'**')
+        st.markdown(f'<strong style="color:{"#4ADE80" if ret>0 else "#FB7185" if ret<0 else WHITE};font-size:20px">{"PROFITABLE" if ret>0 else "LOSS-MAKING" if ret<0 else "BREAK-EVEN"}</strong>',unsafe_allow_html=True)
         st.caption(f'Historical holding period: {entry} to {sim.Date+pd.DateOffset(months=12):%b %Y}. Excludes costs and taxes.')
     line(v,['Yield differential (pp)','Next 12m spot change (%)'],'Percentage points / percent','Yield advantage versus subsequent 12-month USD/INR change',0)
     st.caption('Each yield differential is matched with subsequent 12-month spot change. Positive spot change means INR depreciation. Last 12 months have no realized forward outcome.')
@@ -87,9 +93,9 @@ with t3:
     st.subheader('Inflation and nominal interest differentials')
     f=v.dropna(subset=['Inflation differential (pp)','Yield differential (pp)']); corr=f['Inflation differential (pp)'].corr(f['Yield differential (pp)'])
     st.metric('Pearson correlation',f'{corr:.3f}' if np.isfinite(corr) else 'Unavailable')
-    fig=px.scatter(f,x='Inflation differential (pp)',y='Yield differential (pp)',hover_data=['Date'],template='plotly_white')
+    fig=px.scatter(f,x='Inflation differential (pp)',y='Yield differential (pp)',hover_data=['Date'],color_discrete_sequence=[CYAN]); style_chart(fig); fig.update_traces(marker=dict(size=7,opacity=0.85))
     if len(f)>=2 and f['Inflation differential (pp)'].nunique()>1:
-        x=f['Inflation differential (pp)']; slope,intercept=np.polyfit(x,f['Yield differential (pp)'],1); xx=np.array([x.min(),x.max()]); fig.add_scatter(x=xx,y=slope*xx+intercept,mode='lines',name='Linear fit')
+        x=f['Inflation differential (pp)']; slope,intercept=np.polyfit(x,f['Yield differential (pp)'],1); xx=np.array([x.min(),x.max()]); fig.add_scatter(x=xx,y=slope*xx+intercept,mode='lines',name='Linear fit',line=dict(color=PURPLE,width=3))
     st.plotly_chart(fig,use_container_width=True)
     st.write('This diagnostic examines whether nominal yield differences move with inflation differences, as suggested by the Fisher relationship under similar real rates. Realized year-on-year inflation is a proxy for expected inflation; correlation is not proof of the International Fisher Effect.')
     st.caption('First 12 months are unavailable because prior-year CPI was not collected.')
